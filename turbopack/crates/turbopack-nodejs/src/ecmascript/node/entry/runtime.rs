@@ -42,14 +42,14 @@ impl EcmascriptBuildNodeRuntimeChunk {
             .chunking_context
             .reference_chunk_source_maps(Vc::upcast(self))
             .await?;
-        let runtime_path = self.path().await?;
-        let runtime_public_path = if let Some(path) = output_root.get_path_to(&runtime_path) {
+        let chunk_root = this.chunking_context.chunk_root_path().await?;
+        let runtime_public_path = if let Some(path) = output_root.get_path_to(&chunk_root) {
             path
         } else {
             bail!(
-                "runtime path {} is not in output root {}",
-                runtime_path.to_string(),
-                output_root.to_string()
+                "runtime chunk root {} is not in output root {}",
+                chunk_root.value_to_string().await?,
+                output_root.value_to_string().await?
             );
         };
 
@@ -130,9 +130,12 @@ impl OutputAsset for EcmascriptBuildNodeRuntimeChunk {
         let this = self.await?;
         let ident = self.ident_for_path();
 
-        Ok(this
-            .chunking_context
-            .chunk_path(Some(Vc::upcast(self)), ident, None, rcstr!(".js")))
+        Ok(this.chunking_context.chunk_path(
+            Some(Vc::upcast(self)),
+            ident,
+            Some(rcstr!("turbopack")),
+            rcstr!(".js"),
+        ))
     }
 
     #[turbo_tasks::function]
