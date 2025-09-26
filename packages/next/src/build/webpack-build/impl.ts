@@ -1,5 +1,5 @@
 import type { webpack } from 'next/dist/compiled/webpack/webpack'
-import { stringBufferUtils } from 'next/dist/compiled/webpack-sources3'
+import { stringBufferUtils } from 'next/dist/compiled/webpack-sources'
 import { red } from '../../lib/picocolors'
 import formatWebpackMessages from '../../shared/lib/format-webpack-messages'
 import { nonNullable } from '../../lib/non-nullable'
