@@ -8,7 +8,7 @@ import type {
   ReducerState,
   RefreshAction,
 } from '../router-reducer-types'
-import { handleExternalUrl } from './navigate-reducer'
+import { handleExternalUrl, handleNavigationResult } from './navigate-reducer'
 import { handleMutable } from '../handle-mutable'
 import type { CacheNode } from '../../../../shared/lib/app-router-types'
 import { fillLazyItemsTillLeafWithHead } from '../fill-lazy-items-till-leaf-with-head'
@@ -16,7 +16,10 @@ import { createEmptyCacheNode } from '../../app-router'
 import { handleSegmentMismatch } from '../handle-segment-mismatch'
 import { hasInterceptionRouteInCurrentTree } from './has-interception-route-in-current-tree'
 import { refreshInactiveParallelSegments } from '../refetch-inactive-parallel-segments'
-import { revalidateEntireCache } from '../../segment-cache'
+import {
+  revalidateEntireCache,
+  refresh as refreshUsingSegmentCache,
+} from '../../segment-cache'
 
 export function refreshReducer(
   state: ReadonlyReducerState,
@@ -29,6 +32,19 @@ export function refreshReducer(
   let currentTree = state.tree
 
   mutable.preserveCustomHistoryState = false
+
+  if (process.env.__NEXT_CLIENT_SEGMENT_CACHE) {
+    // Switch to the Segment Cache implementation.
+    const currentUrl = new URL(state.canonicalUrl, location.origin)
+    const result = refreshUsingSegmentCache(
+      currentUrl,
+      state.tree,
+      state.nextUrl,
+      state.canonicalUrl,
+      state.cache
+    )
+    return handleNavigationResult(currentUrl, state, mutable, false, result)
+  }
 
   const cache: CacheNode = createEmptyCacheNode()
 

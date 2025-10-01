@@ -374,6 +374,8 @@ function InnerLayoutRouter({
     // The data for this segment is not available, and there's no pending
     // navigation that will be able to fulfill it. We need to fetch more from
     // the server and patch the cache.
+    // TODO: Remove this lazy fetch when Segment Cache is enabled once the
+    // remaining parts of the router are re-implemented to no longer rely on it.
 
     // Check if there's already a pending request.
     let lazyData = cacheNode.lazyData

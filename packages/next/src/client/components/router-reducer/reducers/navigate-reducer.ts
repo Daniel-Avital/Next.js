@@ -3,7 +3,6 @@ import type {
   FlightRouterState,
   FlightSegmentPath,
 } from '../../../../shared/lib/app-router-types'
-import { fetchServerResponse } from '../fetch-server-response'
 import { createHrefFromUrl } from '../create-href-from-url'
 import { invalidateCacheBelowFlightSegmentPath } from '../invalidate-cache-below-flight-segmentpath'
 import { applyRouterStatePatchToTree } from '../apply-router-state-patch-to-tree'
@@ -21,7 +20,11 @@ import { applyFlightData } from '../apply-flight-data'
 import { prefetchQueue } from './prefetch-reducer'
 import { createEmptyCacheNode } from '../../app-router'
 import { DEFAULT_SEGMENT_KEY } from '../../../../shared/lib/segment'
-import { listenForDynamicRequest, startPPRNavigation } from '../ppr-navigations'
+import {
+  listenForDynamicRequest,
+  startPPRNavigation,
+  type NavigationRequestAccumulation,
+} from '../ppr-navigations'
 import {
   getOrCreatePrefetchCacheEntry,
   prunePrefetchCache,
@@ -100,7 +103,7 @@ function triggerLazyFetchForLeafSegments(
   return appliedPatch
 }
 
-function handleNavigationResult(
+export function handleNavigationResult(
   url: URL,
   state: ReadonlyReducerState,
   mutable: Mutable,
@@ -195,7 +198,7 @@ export function navigateReducer(
   }
 
   if (process.env.__NEXT_CLIENT_SEGMENT_CACHE) {
-    // (Very Early Experimental Feature) Segment Cache
+    // Segment Cache
     //
     // Bypass the normal prefetch cache and use the new per-segment cache
     // implementation instead. This is only supported if PPR is enabled, too.
@@ -203,8 +206,10 @@ export function navigateReducer(
     // Temporary glue code between the router reducer and the new navigation
     // implementation. Eventually we'll rewrite the router reducer to a
     // state machine.
+    const currentUrl = new URL(state.canonicalUrl, location.origin)
     const result = navigateUsingSegmentCache(
       url,
+      currentUrl,
       state.cache,
       state.tree,
       state.nextUrl,
@@ -290,7 +295,10 @@ export function navigateReducer(
 
       let currentTree = state.tree
       let currentCache = state.cache
-      let scrollableSegments: FlightSegmentPath[] = []
+      const accumulation: NavigationRequestAccumulation = {
+        scrollableSegments: [],
+        separateRefreshUrls: null,
+      }
       for (const normalizedFlightData of flightData) {
         const {
           pathToSegment: flightSegmentPath,
@@ -348,7 +356,7 @@ export function navigateReducer(
               head,
               isHeadPartial,
               false,
-              scrollableSegments
+              accumulation
             )
 
             if (task !== null) {
@@ -370,37 +378,30 @@ export function navigateReducer(
                 // version of the next page. This can be rendered instantly.
                 mutable.cache = newCache
               }
+
+              // The prefetched tree has may or may not holes in it. If it does,
+              // this will initiate a dynamic request to fill them in.
+              //
+              // Do not block on the result. We'll immediately render the Cache
+              // Node tree and suspend on the dynamic parts. When the request
+              // comes in, we'll fill in missing data and ping React to
+              // re-render. Unlike the lazy fetching model in the non-PPR
+              // implementation, this is modeled as a single React update +
+              // streaming, rather than multiple top-level updates. (However,
+              // even in the new model, we'll still need to sometimes update the
+              // root multiple times per navigation, like if the server sends us
+              // a different response than we expected. For now, we revert back
+              // to the lazy fetching mechanism in that case.)
               const dynamicRequestTree = task.dynamicRequestTree
               if (dynamicRequestTree !== null) {
-                // The prefetched tree has dynamic holes in it. We initiate a
-                // dynamic request to fill them in.
-                //
-                // Do not block on the result. We'll immediately render the Cache
-                // Node tree and suspend on the dynamic parts. When the request
-                // comes in, we'll fill in missing data and ping React to
-                // re-render. Unlike the lazy fetching model in the non-PPR
-                // implementation, this is modeled as a single React update +
-                // streaming, rather than multiple top-level updates. (However,
-                // even in the new model, we'll still need to sometimes update the
-                // root multiple times per navigation, like if the server sends us
-                // a different response than we expected. For now, we revert back
-                // to the lazy fetching mechanism in that case.)
-                const dynamicRequest = fetchServerResponse(
+                listenForDynamicRequest(
                   new URL(updatedCanonicalUrl, url.origin),
-                  {
-                    flightRouterState: dynamicRequestTree,
-                    nextUrl: state.nextUrl,
-                  }
+                  state.nextUrl,
+                  task,
+                  dynamicRequestTree,
+                  null,
+                  accumulation
                 )
-
-                listenForDynamicRequest(task, dynamicRequest)
-                // We store the dynamic request on the `lazyData` property of the CacheNode
-                // because we're not going to await the dynamic request here. Since we're not blocking
-                // on the dynamic request, `layout-router` will
-                // task.node.lazyData = dynamicRequest
-              } else {
-                // The prefetched tree does not contain dynamic holes — it's
-                // fully static. We can skip the dynamic request.
               }
             } else {
               // Nothing changed, so reuse the old cache.
@@ -489,7 +490,7 @@ export function navigateReducer(
                 scrollableSegmentPath[scrollableSegmentPath.length - 1] !==
                 DEFAULT_SEGMENT_KEY
               ) {
-                scrollableSegments.push(scrollableSegmentPath)
+                accumulation.scrollableSegments.push(scrollableSegmentPath)
               }
             }
           }
@@ -500,7 +501,7 @@ export function navigateReducer(
 
       mutable.patchedTree = currentTree
       mutable.canonicalUrl = updatedCanonicalUrl
-      mutable.scrollableSegments = scrollableSegments
+      mutable.scrollableSegments = accumulation.scrollableSegments
       mutable.hashFragment = hash
       mutable.shouldScroll = shouldScroll
 

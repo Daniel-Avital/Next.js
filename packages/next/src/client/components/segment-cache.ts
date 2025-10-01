@@ -45,6 +45,15 @@ export const navigate: typeof import('./segment-cache-impl/navigation').navigate
       }
     : notEnabled
 
+export const refresh: typeof import('./segment-cache-impl/navigation').refresh =
+  process.env.__NEXT_CLIENT_SEGMENT_CACHE
+    ? function (...args) {
+        return (
+          require('./segment-cache-impl/navigation') as typeof import('./segment-cache-impl/navigation')
+        ).refresh(...args)
+      }
+    : notEnabled
+
 export const revalidateEntireCache: typeof import('./segment-cache-impl/cache').revalidateEntireCache =
   process.env.__NEXT_CLIENT_SEGMENT_CACHE
     ? function (...args) {

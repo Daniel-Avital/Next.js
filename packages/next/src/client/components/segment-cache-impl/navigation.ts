@@ -12,8 +12,10 @@ import type { NormalizedFlightData } from '../../flight-data-helpers'
 import { fetchServerResponse } from '../router-reducer/fetch-server-response'
 import {
   startPPRNavigation,
+  startPPRRefresh,
   listenForDynamicRequest,
   type Task as PPRNavigationTask,
+  type NavigationRequestAccumulation,
 } from '../router-reducer/ppr-navigations'
 import { createHrefFromUrl as createCanonicalUrl } from '../router-reducer/create-href-from-url'
 import {
@@ -77,6 +79,7 @@ export type NavigationResult =
  */
 export function navigate(
   url: URL,
+  currentUrl: URL,
   currentCacheNode: CacheNode,
   currentFlightRouterState: FlightRouterState,
   nextUrl: string | null,
@@ -124,6 +127,7 @@ export function navigate(
     return navigateUsingPrefetchedRouteTree(
       now,
       url,
+      currentUrl,
       nextUrl,
       isSamePageNavigation,
       currentCacheNode,
@@ -156,6 +160,7 @@ export function navigate(
     return navigateUsingPrefetchedRouteTree(
       now,
       url,
+      currentUrl,
       nextUrl,
       isSamePageNavigation,
       currentCacheNode,
@@ -176,6 +181,7 @@ export function navigate(
     data: navigateDynamicallyWithNoPrefetch(
       now,
       url,
+      currentUrl,
       nextUrl,
       isSamePageNavigation,
       currentCacheNode,
@@ -186,9 +192,53 @@ export function navigate(
   }
 }
 
+export function refresh(
+  currentUrl: URL,
+  currentFlightRouterState: FlightRouterState,
+  currentNextUrl: string | null,
+  currentCanonicalUrl: string,
+  currentCacheNode: CacheNode
+): SuccessfulNavigationResult | NoOpNavigationResult | MPANavigationResult {
+  const now = Date.now()
+  const accumulation: NavigationRequestAccumulation = {
+    scrollableSegments: [],
+    separateRefreshUrls: null,
+  }
+  const task = startPPRRefresh(now, currentFlightRouterState, accumulation)
+  if (task !== null) {
+    if (task.dynamicRequestTree !== null) {
+      listenForDynamicRequest(
+        currentUrl,
+        currentNextUrl,
+        task,
+        task.dynamicRequestTree,
+        null,
+        accumulation
+      )
+    }
+    const shouldScroll = false
+    return navigationTaskToResult(
+      task,
+      currentCacheNode,
+      currentCanonicalUrl,
+      accumulation.scrollableSegments,
+      shouldScroll,
+      currentUrl.hash
+    )
+  }
+  return {
+    tag: NavigationResultTag.NoOp,
+    data: {
+      canonicalUrl: currentCanonicalUrl,
+      shouldScroll: false,
+    },
+  }
+}
+
 function navigateUsingPrefetchedRouteTree(
   now: number,
   url: URL,
+  currentUrl: URL,
   nextUrl: string | null,
   isSamePageNavigation: boolean,
   currentCacheNode: CacheNode,
@@ -207,9 +257,13 @@ function navigateUsingPrefetchedRouteTree(
   // TODO: Eventually updateCacheNodeOnNavigation (or the equivalent) should
   // read from the Segment Cache directly. It's only structured this way for now
   // so we can share code with the old prefetching implementation.
-  const scrollableSegments: Array<FlightSegmentPath> = []
+  const accumulation: NavigationRequestAccumulation = {
+    scrollableSegments: [],
+    separateRefreshUrls: null,
+  }
   const task = startPPRNavigation(
     now,
+    currentUrl,
     currentCacheNode,
     currentFlightRouterState,
     prefetchFlightRouterState,
@@ -217,28 +271,24 @@ function navigateUsingPrefetchedRouteTree(
     prefetchHead,
     isPrefetchHeadPartial,
     isSamePageNavigation,
-    scrollableSegments
+    accumulation
   )
   if (task !== null) {
-    const dynamicRequestTree = task.dynamicRequestTree
-    if (dynamicRequestTree !== null) {
-      const promiseForDynamicServerResponse = fetchServerResponse(
-        new URL(canonicalUrl, url.origin),
-        {
-          flightRouterState: dynamicRequestTree,
-          nextUrl,
-        }
+    if (task.dynamicRequestTree !== null) {
+      listenForDynamicRequest(
+        url,
+        nextUrl,
+        task,
+        task.dynamicRequestTree,
+        null,
+        accumulation
       )
-      listenForDynamicRequest(task, promiseForDynamicServerResponse)
-    } else {
-      // The prefetched tree does not contain dynamic holes — it's
-      // fully static. We can skip the dynamic request.
     }
     return navigationTaskToResult(
       task,
       currentCacheNode,
       canonicalUrl,
-      scrollableSegments,
+      accumulation.scrollableSegments,
       shouldScroll,
       hash
     )
@@ -383,6 +433,7 @@ function readRenderSnapshotFromCache(
 async function navigateDynamicallyWithNoPrefetch(
   now: number,
   url: URL,
+  currentUrl: URL,
   nextUrl: string | null,
   isSamePageNavigation: boolean,
   currentCacheNode: CacheNode,
@@ -439,9 +490,13 @@ async function navigateDynamicallyWithNoPrefetch(
   )
 
   // Now we proceed exactly as we would for normal navigation.
-  const scrollableSegments: Array<FlightSegmentPath> = []
+  const accumulation: NavigationRequestAccumulation = {
+    scrollableSegments: [],
+    separateRefreshUrls: null,
+  }
   const task = startPPRNavigation(
     now,
+    currentUrl,
     currentCacheNode,
     currentFlightRouterState,
     prefetchFlightRouterState,
@@ -449,7 +504,7 @@ async function navigateDynamicallyWithNoPrefetch(
     prefetchHead,
     isPrefetchHeadPartial,
     isSamePageNavigation,
-    scrollableSegments
+    accumulation
   )
   if (task !== null) {
     // In this case, we've already sent the dynamic request, so we don't
@@ -460,9 +515,15 @@ async function navigateDynamicallyWithNoPrefetch(
     // was present in the cache, but the route tree was not. E.g. navigating
     // to a URL that was not prefetched but rewrites to a different URL
     // that was.
-    const hasDynamicHoles = task.dynamicRequestTree !== null
-    if (hasDynamicHoles) {
-      listenForDynamicRequest(task, promiseForDynamicServerResponse)
+    if (task.dynamicRequestTree !== null) {
+      listenForDynamicRequest(
+        url,
+        nextUrl,
+        task,
+        task.dynamicRequestTree,
+        promiseForDynamicServerResponse,
+        accumulation
+      )
     } else {
       // The prefetched tree does not contain dynamic holes — it's
       // fully static. We don't need to process the server response further.
@@ -471,7 +532,7 @@ async function navigateDynamicallyWithNoPrefetch(
       task,
       currentCacheNode,
       canonicalUrl,
-      scrollableSegments,
+      accumulation.scrollableSegments,
       shouldScroll,
       hash
     )
