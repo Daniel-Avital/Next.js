@@ -3,7 +3,7 @@
  */
 const nextConfig = {
   experimental: {
-    mcpServer: true,
+    devtoolsApi: true,
   },
 }
 
