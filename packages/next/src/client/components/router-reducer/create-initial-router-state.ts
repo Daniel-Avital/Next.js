@@ -71,7 +71,9 @@ export function createInitialRouterState({
         createHrefFromUrl(location)
       : initialCanonicalUrl
 
-  addRefreshMarkerToActiveParallelSegments(initialTree, canonicalUrl)
+  if (!process.env.__NEXT_CLIENT_SEGMENT_CACHE) {
+    addRefreshMarkerToActiveParallelSegments(initialTree, canonicalUrl)
+  }
 
   const prefetchCache = new Map<string, PrefetchCacheEntry>()
 
