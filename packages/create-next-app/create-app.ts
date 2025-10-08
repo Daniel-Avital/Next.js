@@ -33,6 +33,7 @@ export async function createApp({
   tailwind,
   eslint,
   biome,
+  oxlint,
   app,
   srcDir,
   importAlias,
@@ -51,6 +52,7 @@ export async function createApp({
   tailwind: boolean
   eslint: boolean
   biome: boolean
+  oxlint: boolean
   app: boolean
   srcDir: boolean
   importAlias: string
@@ -247,6 +249,7 @@ export async function createApp({
       tailwind,
       eslint,
       biome,
+      oxlint,
       srcDir,
       importAlias,
       skipInstall,

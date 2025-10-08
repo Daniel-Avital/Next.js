@@ -42,6 +42,7 @@ export const installTemplate = async ({
   tailwind,
   eslint,
   biome,
+  oxlint,
   srcDir,
   importAlias,
   skipInstall,
@@ -59,6 +60,7 @@ export const installTemplate = async ({
   const copySource = ["**"];
   if (!eslint) copySource.push("!eslint.config.mjs");
   if (!biome) copySource.push("!biome.json");
+  if (!oxlint) copySource.push("!.oxlintrc.json");
   if (!tailwind) copySource.push("!postcss.config.mjs");
 
   await copy(copySource, root, {
@@ -219,6 +221,8 @@ export const installTemplate = async ({
       start: "next start",
       ...(eslint && { lint: "eslint" }),
       ...(biome && { lint: "biome check", format: "biome format --write" }),
+      ...(oxlint &&
+        (mode === "ts" ? { lint: "oxlint --type-aware" } : { lint: "oxlint" })),
     },
     /**
      * Default dependencies.
@@ -289,6 +293,15 @@ export const installTemplate = async ({
     packageJson.devDependencies = {
       ...packageJson.devDependencies,
       "@biomejs/biome": "2.2.0",
+    };
+  }
+
+  /* Oxlint dependencies. */
+  if (oxlint) {
+    packageJson.devDependencies = {
+      ...packageJson.devDependencies,
+      oxlint: "^1.16.0",
+      ...(mode === "ts" ? { "oxlint-tsgolint": "~0.2.0" } : {}),
     };
   }
 
