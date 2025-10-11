@@ -878,7 +878,7 @@ declare module 'next/dist/compiled/zod-validation-error' {
 declare module 'mini-css-extract-plugin'
 declare module 'next/dist/compiled/loader-utils3'
 
-declare module 'next/dist/compiled/webpack-sources3' {
+declare module 'next/dist/compiled/webpack-sources' {
   interface StringBufferUtils {
     disableDualStringBufferCaching: () => boolean
     enableDualStringBufferCaching: () => boolean
