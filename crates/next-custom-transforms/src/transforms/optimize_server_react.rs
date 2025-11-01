@@ -109,7 +109,7 @@ impl Fold for OptimizeServerReact {
                         let name = match &named_import.imported {
                             Some(n) => match &n {
                                 ModuleExportName::Ident(n) => n.sym.to_string(),
-                                ModuleExportName::Str(n) => n.value.to_string(),
+                                ModuleExportName::Str(n) => n.value.to_string_lossy().into_owned(),
                             },
                             None => named_import.local.sym.to_string(),
                         };
